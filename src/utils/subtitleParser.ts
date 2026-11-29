@@ -869,7 +869,7 @@ export function mapStyleName(originalStyle: string, actor?: string): string {
     return 'Narration';
   }
 
-  // overlap, italicstop, Top Italics, Italics Top, Italics - Top, DefaultItalicsTop, italics flashbacktop -> TopMyanmar2
+  // overlap, italicstop, Top Italics, Italics Top, Italics - Top, DefaultItalicsTop, Main - Top + Italics, italics flashbacktop -> TopMyanmar2
   if (
     lower === 'overlap' ||
     lower === 'italicstop' ||
@@ -878,6 +878,8 @@ export function mapStyleName(originalStyle: string, actor?: string): string {
     lower === 'top - italics' ||
     lower === 'top - italic' ||
     lower === 'top_italics' ||
+    lower === 'top + italics' ||
+    lower === 'top + italic' ||
     lower === 'italics top' ||
     lower === 'italic top' ||
     lower === 'italics - top' ||
@@ -887,7 +889,15 @@ export function mapStyleName(originalStyle: string, actor?: string): string {
     lower === 'defaultitalictop' ||
     lower === 'default italics top' ||
     lower === 'default - italics top' ||
+    lower === 'default - top + italics' ||
     lower === 'default_italics_top' ||
+    lower === 'main - top + italics' ||
+    lower === 'main - top + italic' ||
+    lower === 'main - top+italics' ||
+    lower === 'main - top italics' ||
+    lower === 'main - italics top' ||
+    lower === 'main - italics + top' ||
+    lower === 'main top + italics' ||
     lower === 'italics flashbacktop'
   ) {
     return 'TopMyanmar2';

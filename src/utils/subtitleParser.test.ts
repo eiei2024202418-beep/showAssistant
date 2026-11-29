@@ -29,6 +29,8 @@ import {
   extractTags,
   removeTrailingPeriods,
   stripLineBreaksForDialogue,
+  enforceDualSpeakerLineBreaks,
+  hasDualSpeakerDashes,
   normalizeItalicTagPairs,
   fixInterruptedEllipsis,
 } from './tagProtector';
@@ -171,6 +173,9 @@ test('mapStyleName correctly applies user style mapping rules', () => {
   assert.equal(mapStyleName('Italics - Top'), 'TopMyanmar2');
   assert.equal(mapStyleName('Top - Italics'), 'TopMyanmar2');
   assert.equal(mapStyleName('DefaultItalicsTop'), 'TopMyanmar2');
+  assert.equal(mapStyleName('Main - Top + Italics'), 'TopMyanmar2');
+  assert.equal(mapStyleName('main - top + italics'), 'TopMyanmar2');
+  assert.equal(isSignOrTitle('', 'Main - Top + Italics', 'Thought line'), false);
   assert.equal(mapStyleName('Narrator'), 'Narration');
 
   assert.equal(mapStyleName('Italics'), 'Myanmar2');
@@ -885,5 +890,90 @@ test('Foreign script guard catches and strips exact CJK/Kanji leak (無號機) w
   assert.equal(detectForbiddenScripts(stripStrayForbiddenChars(leaked)).hasForbidden, false);
   assert.equal(detectForbiddenScripts('စမ်းသပ်！？　テスト').hasForbidden, true);
 });
+
+test('Dual-speaker dash lines (- ... - ...) always preserve and auto-insert \\N while ignoring hyphenated names/ranges', () => {
+  // 1. Missing \N -> auto-inserts \N before the second speaker dash (exact user example)
+  assert.equal(
+    enforceDualSpeakerLineBreaks('- စကားပြောနေ… - မဟုတ်ဘူး'),
+    '- စကားပြောနေ…\\N- မဟုတ်ဘူး'
+  );
+  assert.equal(
+    stripLineBreaksForDialogue('- စကားပြောနေ… - မဟုတ်ဘူး'),
+    '- စကားပြောနေ…\\N- မဟုတ်ဘူး'
+  );
+  assert.equal(
+    reconcileTags('- Talking...\\N- No.', '- စကားပြောနေ… - မဟုတ်ဘူး', { preserveLineBreaks: false }),
+    '- စကားပြောနေ…\\N- မဟုတ်ဘူး'
+  );
+
+  // 2. Existing \N on dual-speaker dialogue -> NEVER deleted by stripLineBreaksForDialogue, reconcileTags, or buildAss
+  assert.equal(
+    stripLineBreaksForDialogue('- စကားပြောနေ…\\N- မဟုတ်ဘူး'),
+    '- စကားပြောနေ…\\N- မဟုတ်ဘူး'
+  );
+  assert.equal(
+    reconcileTags('- Talking...\\N- No.', '- စကားပြောနေ…\\N- မဟုတ်ဘူး', { preserveLineBreaks: false }),
+    '- စကားပြောနေ…\\N- မဟုတ်ဘူး'
+  );
+
+  // 3. ASS override tags & tight spacing edge cases
+  assert.equal(
+    stripLineBreaksForDialogue('{\\an8}- ပထမစကား - ဒုတိယစကား'),
+    '{\\an8}- ပထမစကား\\N- ဒုတိယစကား'
+  );
+  assert.equal(
+    stripLineBreaksForDialogue('{\\i1}- ပထမ{\\i0} {\\i1}- ဒုတိယ{\\i0}'),
+    '{\\i1}- ပထမ{\\i0}\\N{\\i1}- ဒုတိယ{\\i0}'
+  );
+  assert.equal(
+    stripLineBreaksForDialogue('- စကားပြောနေ…- မဟုတ်ဘူး'),
+    '- စကားပြောနေ…\\N- မဟုတ်ဘူး'
+  );
+
+  // 4. False-positive guards: single-speaker with hyphenated name/rank or numeric range still collapses \N
+  assert.equal(hasDualSpeakerDashes('- Naruto-kun ဘာဖြစ်တာလဲ\\Nသွားကြစို့'), false);
+  assert.equal(
+    stripLineBreaksForDialogue('- Naruto-kun ဘာဖြစ်တာလဲ\\Nသွားကြစို့'),
+    '- Naruto-kun ဘာဖြစ်တာလဲ သွားကြစို့'
+  );
+  assert.equal(hasDualSpeakerDashes('- ၁၀ - ၂၀ မိနစ်\\Nစောင့်ပါ'), false);
+  assert.equal(
+    stripLineBreaksForDialogue('- ၁၀ - ၂၀ မိနစ်\\Nစောင့်ပါ'),
+    '- ၁၀ - ၂၀ မိနစ် စောင့်ပါ'
+  );
+  assert.equal(hasDualSpeakerDashes('S-rank monster - ကြောက်စရာကြီး'), false);
+  assert.equal(
+    stripLineBreaksForDialogue('S-rank monster - ကြောက်စရာကြီး\\Nပြေးကြစို့'),
+    'S-rank monster - ကြောက်စရာကြီး ပြေးကြစို့'
+  );
+
+  // 5. End-to-end buildAss preserves/inserts \N for dual-speaker dialogue while stripping \N on normal dialogue
+  const assDual = `[Script Info]
+Title: Dual Speaker Test
+ScriptType: v4.00+
+PlayResX: 640
+PlayResY: 360
+
+[V4+ Styles]
+Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
+Style: Default,Arial,35,&H00FFFFFF,&H000000FF,&H00000000,&H00000000,0,0,0,0,100,100,0,0,1,2,0,2,10,10,10,1
+Style: Main - Top + Italics,Arial,35,&H00FFFFFF,&H000000FF,&H00000000,&H00000000,0,-1,0,0,100,100,0,0,1,2,0,8,10,10,10,1
+
+[Events]
+Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
+Dialogue: 0,0:00:01.00,0:00:03.00,Default,Hero,0,0,0,,- စကားပြောနေ… - မဟုတ်ဘူး
+Dialogue: 0,0:00:03.50,0:00:05.50,Main - Top + Italics,Hero,0,0,0,,- ပထမ\\N- ဒုတိယ
+Dialogue: 0,0:00:06.00,0:00:08.00,Default,Hero,0,0,0,,တစ်ယောက်တည်း\\Nစကားပြော
+`;
+  const parsedDual = parseAss(assDual);
+  const builtDual = buildAss(parsedDual, parsedDual.events, true);
+  const reparsedDual = parseAss(builtDual);
+
+  assert.equal(reparsedDual.events[0].text, '- စကားပြောနေ…\\N- မဟုတ်ဘူး');
+  assert.equal(reparsedDual.events[1].style, 'TopMyanmar2');
+  assert.equal(reparsedDual.events[1].text, '- ပထမ\\N- ဒုတိယ');
+  assert.equal(reparsedDual.events[2].text, 'တစ်ယောက်တည်း စကားပြော');
+});
+
 
 

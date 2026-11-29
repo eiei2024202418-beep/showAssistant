@@ -142,9 +142,261 @@ export function removeTrailingPeriods(text: string): string {
   return res.trim();
 }
 
+const RESET_OR_CLOSE_TAG_BLOCK_REGEX = /^\{(?:\s*\\(?:i0|b0|u0|s0|r)(?![a-zA-Z0-9])\s*)+\}$/i;
+
+/**
+ * Analyzes an ASS text string for dual-speaker dash turns (`- ... - ...` or `- ...\N- ...`)
+ * and returns both the normalized text (with `\N` before every speaker turn `2..N`)
+ * and the count of non-initial speaker dash turns detected.
+ */
+function analyzeDualSpeakerBreaks(text: string): { text: string; speakerBreakCount: number } {
+  if (!text || !text.includes('-')) return { text, speakerBreakCount: 0 };
+
+  const tokens = text.split(/(\{[^}]*\}|\\[Nn]|\r\n|\r|\n)/g);
+
+  // 1. Locate the first visible speaker dash (after optional ASS tags, spaces, or leading breaks)
+  let firstDashTokenIdx = -1;
+  let firstDashCharOffset = -1;
+
+  for (let i = 0; i < tokens.length; i++) {
+    const tok = tokens[i];
+    if (!tok) continue;
+    if (i % 2 === 1) {
+      continue;
+    }
+    const wsMatch = tok.match(/^[ \t]*/);
+    const leadingWsLen = wsMatch ? wsMatch[0].length : 0;
+    if (leadingWsLen === tok.length) continue;
+
+    if (tok[leadingWsLen] === '-' && tok[leadingWsLen + 1] !== '-') {
+      firstDashTokenIdx = i;
+      firstDashCharOffset = leadingWsLen;
+      break;
+    }
+    // First non-tag visible text does NOT start with a speaker dash
+    return { text, speakerBreakCount: 0 };
+  }
+
+  if (firstDashTokenIdx === -1) return { text, speakerBreakCount: 0 };
+
+  // Verify there is actual visible speech after the first dash
+  let hasContentAfterFirstDash = false;
+  for (let i = firstDashTokenIdx; i < tokens.length; i++) {
+    if (i % 2 === 1) continue;
+    const slice = i === firstDashTokenIdx ? tokens[i].slice(firstDashCharOffset + 1) : tokens[i];
+    if (slice.replace(/[ \t-]+/g, '').length > 0) {
+      hasContentAfterFirstDash = true;
+      break;
+    }
+  }
+  if (!hasContentAfterFirstDash) return { text, speakerBreakCount: 0 };
+
+  // Build absolute offset map for each token
+  const tokenStarts: number[] = new Array(tokens.length);
+  let cursor = 0;
+  for (let i = 0; i < tokens.length; i++) {
+    tokenStarts[i] = cursor;
+    cursor += tokens[i].length;
+  }
+
+  const replacements: { start: number; end: number; value: string }[] = [];
+  let visibleSincePrevDash = 0;
+  let lastVisibleChar = '';
+
+  const hasVisibleTextAfterPos = (tokIdx: number, charIdxAfterDash: number): { hasText: boolean; firstChar: string } => {
+    for (let t = tokIdx; t < tokens.length; t++) {
+      if (t % 2 === 1) continue;
+      const part = t === tokIdx ? tokens[t].slice(charIdxAfterDash) : tokens[t];
+      const trimmed = part.replace(/^[ \t]+/, '');
+      if (trimmed.length > 0) {
+        return { hasText: trimmed !== '-', firstChar: trimmed[0] };
+      }
+    }
+    return { hasText: false, firstChar: '' };
+  };
+
+  for (let i = firstDashTokenIdx; i < tokens.length; i++) {
+    if (i % 2 === 1) continue;
+    const tok = tokens[i];
+    const startJ = i === firstDashTokenIdx ? firstDashCharOffset + 1 : 0;
+
+    for (let j = startJ; j < tok.length; j++) {
+      const ch = tok[j];
+      if (ch === '-' && visibleSincePrevDash > 0) {
+        const prevCharInStr = j > 0 ? tok[j - 1] : (i > 0 ? tokens[i - 1].slice(-1) : '');
+        const nextCharInStr = j + 1 < tok.length ? tok[j + 1] : (i + 1 < tokens.length ? tokens[i + 1][0] || '' : '');
+
+        // Ignore double-dashes `--`
+        if (prevCharInStr === '-' || nextCharInStr === '-') {
+          visibleSincePrevDash++;
+          lastVisibleChar = ch;
+          continue;
+        }
+
+        const afterInfo = hasVisibleTextAfterPos(i, j + 1);
+        if (!afterInfo.hasText) {
+          visibleSincePrevDash++;
+          lastVisibleChar = ch;
+          continue;
+        }
+
+        // Guard numeric ranges like `- Wait 10 - 20 minutes`
+        if (/[0-9၀-၉]/.test(lastVisibleChar) && /[0-9၀-၉]/.test(afterInfo.firstChar)) {
+          visibleSincePrevDash++;
+          lastVisibleChar = ch;
+          continue;
+        }
+
+        // Check how `-` is separated from previous speaker turn
+        const absDashIdx = tokenStarts[i] + j;
+        let sepStart = absDashIdx;
+        let sepEnd = absDashIdx;
+        let hadSeparatorBefore = false;
+
+        if (j > 0) {
+          const beforeInTok = tok.slice(0, j);
+          const wsTail = beforeInTok.match(/[ \t]+$/);
+          if (wsTail) {
+            hadSeparatorBefore = true;
+            sepStart = absDashIdx - wsTail[0].length;
+            sepEnd = absDashIdx;
+            // If all preceding text in this token was whitespace, extend backward across preceding breaks/spaces only
+            if (wsTail[0].length === j) {
+              let scanIdx = i - 1;
+              while (scanIdx >= 0) {
+                const pTok = tokens[scanIdx];
+                if (!pTok) {
+                  scanIdx--;
+                  continue;
+                }
+                if (scanIdx % 2 === 1 && /^(?:\\[Nn]|\r\n|\r|\n)$/.test(pTok)) {
+                  sepStart = tokenStarts[scanIdx];
+                  scanIdx--;
+                  continue;
+                }
+                if (scanIdx % 2 === 0 && /^[ \t]*$/.test(pTok)) {
+                  sepStart = tokenStarts[scanIdx];
+                  scanIdx--;
+                  continue;
+                }
+                break;
+              }
+            }
+          } else if (/[…\.!\?။၊"”'\)\]]$/.test(beforeInTok) && /[ \t]/.test(nextCharInStr)) {
+            // Punctuation directly followed by `- ` (forgot space before `-`, e.g. `…- မဟုတ်ဘူး`)
+            hadSeparatorBefore = true;
+            sepStart = absDashIdx;
+            sepEnd = absDashIdx;
+          }
+        } else {
+          // j === 0: `-` is at the very start of this plain-text token (immediately preceded by a tag or line break token)
+          let scanIdx = i - 1;
+          let crossedClosingTag = false;
+          let attachedEnd = absDashIdx;
+          let foundBreakOrSpace = false;
+          let spanStart = absDashIdx;
+
+          while (scanIdx >= 0) {
+            const pTok = tokens[scanIdx];
+            if (!pTok) {
+              scanIdx--;
+              continue;
+            }
+            if (scanIdx % 2 === 1) {
+              if (/^(?:\\[Nn]|\r\n|\r|\n)$/.test(pTok)) {
+                foundBreakOrSpace = true;
+                spanStart = tokenStarts[scanIdx];
+                scanIdx--;
+                continue;
+              }
+              if (!crossedClosingTag && !RESET_OR_CLOSE_TAG_BLOCK_REGEX.test(pTok) && !foundBreakOrSpace) {
+                // Opening tag right before `-`, e.g. {\i0} {\i1}- B
+                attachedEnd = tokenStarts[scanIdx];
+                spanStart = tokenStarts[scanIdx];
+                scanIdx--;
+                continue;
+              }
+              if (RESET_OR_CLOSE_TAG_BLOCK_REGEX.test(pTok) && !foundBreakOrSpace) {
+                // Closing tag right before `-`, e.g. {\i1}- A {\i0}- B
+                crossedClosingTag = true;
+                attachedEnd = absDashIdx;
+                spanStart = absDashIdx;
+                scanIdx--;
+                continue;
+              }
+              break;
+            }
+            const wsTail = pTok.match(/[ \t]+$/);
+            if (wsTail) {
+              foundBreakOrSpace = true;
+              if (!crossedClosingTag) {
+                spanStart = tokenStarts[scanIdx] + pTok.length - wsTail[0].length;
+              }
+              if (wsTail[0].length === pTok.length) {
+                scanIdx--;
+                continue;
+              }
+            } else if (/[…\.!\?။၊"”'\)\]]$/.test(pTok) && /[ \t]/.test(nextCharInStr)) {
+              foundBreakOrSpace = true;
+            }
+            break;
+          }
+
+          if (foundBreakOrSpace) {
+            hadSeparatorBefore = true;
+            sepStart = spanStart;
+            sepEnd = attachedEnd;
+          }
+        }
+
+        if (hadSeparatorBefore) {
+          replacements.push({ start: sepStart, end: sepEnd, value: '\\N' });
+          visibleSincePrevDash = 0;
+          lastVisibleChar = '';
+          continue;
+        }
+      }
+
+      if (!/[ \t]/.test(ch)) {
+        visibleSincePrevDash++;
+        lastVisibleChar = ch;
+      }
+    }
+  }
+
+  if (replacements.length === 0) return { text, speakerBreakCount: 0 };
+
+  let out = '';
+  let prev = 0;
+  for (const rep of replacements) {
+    if (rep.start < prev) continue;
+    out += text.slice(prev, rep.start) + rep.value;
+    prev = rep.end;
+  }
+  out += text.slice(prev);
+  return { text: out, speakerBreakCount: replacements.length };
+}
+
+/**
+ * Ensures dual-speaker dash lines (`- ... - ...` or `- ...\N- ...`) always have `\N`
+ * before every subsequent speaker dash while never splitting `Naruto-kun` or `10 - 20`.
+ */
+export function enforceDualSpeakerLineBreaks(text: string): string {
+  return analyzeDualSpeakerBreaks(text).text;
+}
+
+/**
+ * Returns true if the line contains dual-speaker dash turns (`- ... - ...` or `- ...\N- ...`).
+ */
+export function hasDualSpeakerDashes(text: string): boolean {
+  return analyzeDualSpeakerBreaks(text).speakerBreakCount > 0;
+}
+
 /**
  * Removes ASS line-break tokens (\N, \n) and literal newlines from spoken dialogue while
  * keeping all ASS override tags ({...}) untouched and joining visible clauses cleanly with a single space.
+ * EXCEPTION: Dual-speaker dialogue lines with two dashes (`- ... - ...`) ALWAYS keep `\N`
+ * (and automatically insert `\N` before the second `-` if missing).
  */
 export function stripLineBreaksForDialogue(text: string): string {
   if (!text) return text;
@@ -188,7 +440,7 @@ export function stripLineBreaksForDialogue(text: string): string {
     }
   }
 
-  return out;
+  return enforceDualSpeakerLineBreaks(out);
 }
 
 /**
@@ -223,7 +475,8 @@ export interface ReconcileTagsOptions {
  * 2. Any tags {..} that were at the end stay at the end.
  * 3. Any intermediate tags that got lost are preserved.
  * 4. Literal \N line breaks are preserved ONLY when `preserveLineBreaks` is true (Signs/Titles/Lyrics),
- *    and removed cleanly into a single line when `preserveLineBreaks` is false (Spoken Dialogue).
+ *    and removed cleanly into a single line when `preserveLineBreaks` is false (Spoken Dialogue) —
+ *    EXCEPT dual-speaker (`- ... - ...`) lines where `\N` is always preserved or inserted.
  * 5. Trailing periods on dialogue/names are removed per anime subtitle rule.
  */
 export function reconcileTags(
@@ -235,7 +488,9 @@ export function reconcileTags(
 
   if (!originalText) {
     const raw = translatedText || '';
-    const lineNormalized = preserveLineBreaks ? raw : stripLineBreaksForDialogue(raw);
+    const lineNormalized = preserveLineBreaks
+      ? enforceDualSpeakerLineBreaks(raw)
+      : stripLineBreaksForDialogue(raw);
     return normalizeItalicTagPairs(fixCommonBurmeseSpelling(lineNormalized));
   }
 
@@ -320,6 +575,8 @@ export function reconcileTags(
       )
     );
   }
+
+  result = enforceDualSpeakerLineBreaks(result);
 
   // Check \N line breaks for Sign/Title/Lyrics
   const origLineBreakCount = (originalText.match(/\\N/g) || []).length;

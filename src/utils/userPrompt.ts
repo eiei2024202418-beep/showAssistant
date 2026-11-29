@@ -47,7 +47,7 @@ Jp စာတန်းထိုးတွေအတွက်သီးသန့် -
 1. Style Mapping - Style နာမည်တွေကို ဒီအတိုင်း ပြောင်းပေးပါ:
 Default, BD DX, Main, Q0, Font1_OutlineShadow, BottomCenter -> Myanmar1
 Top, On Top, Bubble Song, Q7, Q1, Main - Top, overlaptop, DefaultOverlap -> TopMyanmr
-overlap, italicstop, Top Italics, Italics Top, Italics - Top, DefaultItalicsTop, italics flashbacktop -> TopMyanmar2
+overlap, italicstop, Top Italics, Italics Top, Italics - Top, DefaultItalicsTop, Main - Top + Italics, italics flashbacktop -> TopMyanmar2
 Italics, Main - Italics, ED Lyrics White, ED Lyrics White - Eng, Q2, Q6, s7, Italics - Isekai -> Myanmar2
 Flashback -> Myanmar3
 Flashback Top -> TopMyanmar3
@@ -55,11 +55,14 @@ Flashback Italics, FlashbackItalics -> Myanmar31
 Sign_*, Signs, Q9, Q8, Q3, Q4, Q5, Layer1_Font1 -> Sign_Basic
 Narrator -> Narration
 
-2. Error-Free & 100% မြန်မာယူနီကုဒ်သာ
+2. Dual-Speaker Lines (- ... - ...) & \N Rule:
+- လူ ၂ ယောက် တစ်ပြိုင်နက် စကားပြောသည့် အချောင်း ၂ ခုပါ စာကြောင်း (- စကားပြောနေ… - မဟုတ်ဘူး / - ...\\N- ...) ဖြစ်ပါက \\N ကို လုံးဝ မဖျက်ရ၊ မပါလာလျှင်လည်း ဒုတိယ "-" ရှေ့တွင် \\N မဖြစ်မနေ ထည့်ပေးရမည်။
+
+3. Error-Free & 100% မြန်မာယူနီကုဒ်သာ
 စာလုံးပေါင်း၊ သတ်ပုံအမှား လုံးဝမရှိစေရ။
 **အရေးကြီးဆုံးစည်းကမ်း:** ဘာသာပြန်စာသားထဲမှာ မြန်မာစာကလွဲပြီး တခြားဘာသာစကားစာလုံး (ထိုင်း၊ ကိုရီးယား၊ ဟိန္ဒီ၊ တရုတ်၊ ဂျပန်) တစ်လုံးမှ လုံးဝ ပါမလာစေရ။ တစ်ကြောင်းလုံး တခြားဘာသာစကားဖြစ်သွားတာမျိုး လုံးဝအဖြစ်မခံရ။ 100% မြန်မာယူနီကုဒ် + လိုအပ်တဲ့ သတ်ပုဏ္ဏာလေးတွေပဲ ပါရမည်။
 
-3. Output ပုံစံ
+4. Output ပုံစံ
 .....
 
 ၄။ ဘာသာပြန်ပြီးနောက် အောက်ပါအချက်တွေကို အတွင်းပိုင်းမှာ ပြန်စစ်ပါ။

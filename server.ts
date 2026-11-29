@@ -32,7 +32,7 @@ import {
   hasWatermarkEvents,
   mapStyleName,
 } from './src/utils/subtitleParser.js';
-import { reconcileTags, removeTrailingPeriods, fixCommonBurmeseSpelling } from './src/utils/tagProtector.js';
+import { reconcileTags, removeTrailingPeriods, fixCommonBurmeseSpelling, hasDualSpeakerDashes } from './src/utils/tagProtector.js';
 import { ModelRateLimiter } from './src/utils/rateLimiter.js';
 import {
   buildEpisodeSample,
@@ -113,6 +113,7 @@ export interface BatchItemInput {
   duplicateGroupId?: string;
   allowHighCps?: boolean;
   lineBreakCount?: number;
+  dualSpeaker?: boolean;
   text: string;
 }
 
@@ -362,6 +363,7 @@ MANDATORY BALANCED NATURAL RULE (MUST OBEY):
 - Do NOT make casual/rough/angry lines sound overly polite, and keep original character slang, vibe, and sentence endings (e.g. "ကွ", "ဟေ့", "ဘူး", "တယ်", "လား", "နော်", "ရှင့်").
 - Gently tighten ONLY redundant filler clauses or overly wordy phrasing so its Aegisub character count is <= "maxChars" (targeting ~12–14 CPS) while keeping complete natural grammar, youth slang, and character emotion.
 - Output ONLY pure Burmese Unicode (\\u1000-\\u109F) plus ASCII character names when needed. NEVER output Ethiopic (ድ), Thai, Lao, Japanese, CJK, Korean, Hindi, Arabic, or Cyrillic characters.
+- Dual-speaker lines with two dashes (\`- ...\\N- ...\`) MUST keep BOTH \`-\` dashes and keep \`\\N\` before the second \`-\`.
 - Do NOT include ASS {\\...} tags (tags are preserved separately).
 - NEVER end with a period (.).`
     : `You are an expert anime subtitle compression editor for Aegisub.
@@ -376,13 +378,17 @@ YOUR TASK:
 Condense each line into super-short, natural spoken anime Burmese so its Aegisub character count (excluding spaces and tags) is STRICTLY <= "maxChars" (guaranteeing CPS <= 9 in Aegisub, NEVER 10+).
 - Keep core anime emotion and meaning, drop filler/pronouns/progressive markers ("နေ", "တဲ့", "ပါ", "တွေ", "တော့").
 - ${strictSecondPass ? 'STRICT OVERRIDE: Even if an English skill/attack/item name makes the line exceed maxChars (e.g. "Blackened Flameblade" = 19 chars, or "Skill သုံးထား" = 10 chars when maxChars=8!), you MUST drop/translate the English word into short Burmese (e.g. "သုံးတာလား" = 7 chars, "ဓားနက်လား" = 8 chars) so total Aegisub chars is STRICTLY <= maxChars!' : 'Keep short character first-names in Romaji when they fit under maxChars; if an English skill/item phrase pushes total length over maxChars on a short <1.5s line, translate or shorten it into brief Burmese so total length <= maxChars.'}
+- Dual-speaker lines with two dashes (\`- ...\\N- ...\`) MUST keep BOTH \`-\` dashes and keep \`\\N\` before the second \`-\`.
 - Output ONLY pure Burmese Unicode (\\u1000-\\u109F) plus ASCII character names when needed. NEVER output Ethiopic (ድ), Thai, Lao, Japanese, CJK, Korean, Hindi, Arabic, or Cyrillic characters.
 - Do NOT include ASS {\\...} tags (tags are preserved separately).
 - NEVER end with a period (.).`) + episodeLockInstruction;
 
   // Send clean text without ASS tags so maxChars constraint is purely visible text
   const cleanPayload = linesToCompress.map((l) => {
-    const cleanText = l.currentBurmese.replace(/\{[^}]*\}/g, '').replace(/\\[Nnh]/g, ' ').trim();
+    const isDual = hasDualSpeakerDashes(l.currentBurmese);
+    const cleanText = isDual
+      ? l.currentBurmese.replace(/\{[^}]*\}/g, '').replace(/\\[nh]/g, ' ').trim()
+      : l.currentBurmese.replace(/\{[^}]*\}/g, '').replace(/\\[Nnh]/g, ' ').trim();
     const currentAegisubChars = l.currentGraphemes ?? countVisibleGraphemes(cleanText);
     return {
       index: l.index,
@@ -577,7 +583,7 @@ Translate EACH line cleanly and accurately into natural spoken Burmese following
 3. Output ONLY pure Myanmar Unicode (\\u1000-\\u109F) plus Basic Latin ASCII/digits & standard punctuation ONLY (use \`…\` for interrupted pauses instead of a single \`. \`; fix any \`{\\i0}{\\i1}\` into \`{\\i1}...{\\i0}\`; ALWAYS spell \`ကတိ\` instead of \`ဂတိ\`).
 4. OBEY "speakerLock" gender rules STRICTLY (Male actors NEVER use \`ကျွန်မ/ကျွန်မတို့\`; Female actors NEVER use \`ခင်ဗျား/ကျွန်တော်/ကျွန်တော်တို့\`; NEVER mix \`ကျွန်ုပ်\` and \`ကျွန်တော်\`). At the same time, DO NOT overuse \`ကျွန်တော်/ကျွန်မ\` — follow Priorities #1-#4 (punchy modern youth Burmese, use \`ငါ/မင်း/နင်/ကိုယ်\` or omit pronouns when casual, angry, or rough!).
 5. Translate ALL common English nouns & ranks into Burmese (General -> ဗိုလ်ချုပ်, Crown Prince -> အိမ်ရှေ့မင်းသား, His Majesty -> ဘုရင်မင်းမြတ်, Heaven -> ကောင်းကင်ဘုံ, Boss -> သူဌေး, Devil -> နတ်ဆိုး) and keep proper place roots in English + Burmese suffix (e.g. Guillier ချောက်ကမ်းပါး, Lionel နိုင်ငံတော်, Dacan လွင်ပြင်).
-6. Preserve all ASS tags {\\...} from "originalText". If "isDialogue" is true, output a SINGLE line without \\N line breaks; if "isDialogue" is false (Signs/RPG UI/Text/Title/Lyrics), translate ALL descriptive labels/stats/disclaimers into concise Burmese (only standard short game abbreviations like HP/MP/LV or proper names stay English) and preserve \\N line breaks intact. Never output timecodes or trailing periods (.).
+6. Preserve all ASS tags {\\...} from "originalText". If "isDialogue" is true, normally output a SINGLE line without \\N line breaks — EXCEPT dual-speaker lines with two dashes (\`- ... - ...\` / \`- ...\\N- ...\`), which MUST keep both \`-\` dashes AND \`\\N\` before the second \`-\`! If "isDialogue" is false (Signs/RPG UI/Text/Title/Lyrics), translate ALL descriptive labels/stats/disclaimers into concise Burmese (only standard short game abbreviations like HP/MP/LV or proper names stay English) and preserve \\N line breaks intact. Never output timecodes or trailing periods (.).
 7. If "isDialogue" is true and "maxChars" is provided, keep Aegisub visible char count <= maxChars. If "maxChars" is omitted, translate naturally without artificial character shortening.
 8. Only return "" if "originalText" is purely a parenthetical SFX/groan note like （ため息）.
 
@@ -800,21 +806,24 @@ async function translateBatchWithRetry(
       ? 'English'
       : 'Auto-detect (Japanese or English)';
 
+  const dualSpeakerNote =
+    '   - ဇာတ်ကောင်ပြောသော Spoken Dialogue (isDialogue: true) များတွင် ပုံမှန်အားဖြင့် \\N မထည့်ဘဲ တစ်ကြောင်းတည်း (single line) ရေးပါ — ⚠️ သို့သော် လူ ၂ ယောက် တစ်ပြိုင်နက် စကားပြောသည့် အချောင်း ၂ ခုပါ စာကြောင်း (- ... - ... / - ...\\N- ... ဥပမာ "- စကားပြောနေ…\\N- မဟုတ်ဘူး") သို့မဟုတ် dualSpeaker: true လိုင်းများတွင် \\N ကို လုံးဝ မဖျက်ဘဲ ဒုတိယ "-" ရှေ့၌ \\N အမြဲ ထည့်ပေးရမည်။';
+
   const dialogueCpsRule =
     cpsMode === 'strict_compact'
       ? `၁။ ဇာတ်ကောင်ပြောသော Dialogue များ (isDialogue: true) [Strict Compact — CPS < 10]:
    - ကြည့်ရှုသူ စာဖတ်ချိန်မီစေရန် Aegisub CPS ကို 10 အောက် (CPS < 10) ဖြစ်အောင် အတိုဆုံးနှင့် အထိမိဆုံး ပြန်ပေးရမည်။
    - ⚠️ အရေးကြီး: Aegisub သည် မြန်မာစာတွင် သရ/အသတ်/ဝစ္စပေါက် (ေ, ာ, ါ, း) များကိုပါ စာလုံးတစ်လုံးစီ ရေတွက်သောကြောင့် မြန်မာတစ်သံလျှင် ~2 chars ခန့် ရှိသည် (ဥပမာ: "သုံးနေတာလား" = 8 chars)။ ထို့ကြောင့် "maxChars" အောက် ဝင်စေရန် အတိုဆုံး စကားပြောကိုသာ ရွေးပါ။
    - duration တိုသော (<1.5s) စာကြောင်းများတွင် အင်္ဂလိပ် Skill/Item နာမည်ရှည်ကြီးများက maxChars ကို ကျော်နေပါက အတိုချုံး/မြန်မာလို အတိုပြန်၍ maxChars အောက် ဝင်အောင် ရေးပါ။
-   - ဇာတ်ကောင်ပြောသော Spoken Dialogue (isDialogue: true) များတွင် \\N (line break) များ မထည့်ဘဲ တစ်ကြောင်းတည်း (single line) အဖြစ်သာ ပြန်ပေးပါ။`
+${dualSpeakerNote}`
       : cpsMode === 'balanced_natural'
       ? `၁။ ဇာတ်ကောင်ပြောသော Dialogue များ (isDialogue: true) [Balanced Natural — Target CPS ~12–14]:
    - ဇာတ်ကောင်စရိုက်/ခံစားချက် (ကြမ်းတမ်း/ဒေါသ/ဟာသ/ခပ်မိုက်မိုက်/ယဉ်ကျေး) နှင့် ခေတ်မီလူငယ်စကားပြော လေသံ (TikTok/Facebook စကားပြော) ကို မပျက်စေဘဲ တိုတိုကျစ်ကျစ် သဘာဝကျကျ ပြန်ပေးပါ (Target ~12–14 CPS, "maxChars" ဝန်းကျင် ထိန်းပါ)။
    - ⚠️ အတိုချုံးရန်အတွက် ဇာတ်ကောင်၏ ခံစားချက်၊ စိတ်ဆိုး/ရိုင်းစိုင်း/နောက်ပြောင် လေသံနှင့် သဘာဝအဆုံးသတ်များကို မပျက်စေရ — စာအုပ်စကား/လေးလံသော ယဉ်ကျေးစကားများအဖြစ် ပြောင်းမပစ်ရ။
-   - ဇာတ်ကောင်ပြောသော Spoken Dialogue (isDialogue: true) များတွင် \\N (line break) များ မထည့်ဘဲ တစ်ကြောင်းတည်း (single line) အဖြစ်သာ ပြန်ပေးပါ။`
+${dualSpeakerNote}`
       : `၁။ ဇာတ်ကောင်ပြောသော Dialogue များ (isDialogue: true) [Natural Unlimited — No CPS Limit]:
    - CPS / စာလုံးအရေအတွက် ကန့်သတ်ချက် လုံးဝ မရှိပါ။ မူရင်းအဓိပ္ပာယ်၊ ခံစားချက်နှင့် ဇာတ်ကောင်စရိုက်အတိုင်း ခေတ်မီပြီး အသဘာဝအကျဆုံး စကားပြောမြန်မာလို ပြန်ပေးပါ။
-   - ဇာတ်ကောင်ပြောသော Spoken Dialogue (isDialogue: true) များတွင် \\N (line break) များ မထည့်ဘဲ တစ်ကြောင်းတည်း (single line) အဖြစ်သာ ပြန်ပေးပါ။`;
+${dualSpeakerNote}`;
 
   const prompt = `# Source Language: ${sourceHint}
 # ⏱️ CPS (Characters Per Second) & JP Subtitle Rules:
@@ -828,7 +837,7 @@ ${dialogueCpsRule}
 ၄။ ပူးနေသော သို့မဟုတ် ၁ ကြောင်းခြား စာသားတူလိုင်းများ (duplicateGroupId ပါဝင်သော လိုင်းများ):
    - မူရင်းစာသားတူနေ၍ "duplicateGroupId" တူညီနေသော လိုင်းအားလုံးကို မြန်မာဘာသာပြန် စာသား တစ်ထပ်တည်း (EXACT SAME Burmese dialogue) ထွက်အောင် ပြန်ပေးရမည်။ CPS များနေလည်း ပြဿနာမရှိပါ (allowHighCps: true) — CPS ချရန်အတွက် ဘာသာပြန် မတူအောင် မပြောင်းရ။
 ၅။ ASS Tags & Ellipsis Discipline:
-   - Timecode များ လုံးဝ မထည့်ရ။ ASS Tag {\\...} များကို မပျက်မစီး ထိန်းသိမ်းပါ (isDialogue: true တွင် \\N ဖျက်၍ တစ်ကြောင်းတည်း ရေးပါ၊ Signs/Title/Lyrics တွင် \\N ကို ဆက်လက် ထိန်းသိမ်းပါ)။
+   - Timecode များ လုံးဝ မထည့်ရ။ ASS Tag {\\...} များကို မပျက်မစီး ထိန်းသိမ်းပါ (isDialogue: true တွင် ပုံမှန်၌ \\N ဖျက်၍ တစ်ကြောင်းတည်း ရေးပါ၊ သို့သော် - ... - ... လူ ၂ ယောက်စကားပြောလိုင်းနှင့် Signs/Title/Lyrics တွင် \\N ကို မဖြစ်မနေ ထိန်းသိမ်း/ထည့်ပေးပါ)။
    - Italic tag များကို {\\i1}စာသား{\\i0} ဟု မှန်ကန်စွာ အဖွင့်အပိတ် ထားပါ ({{\\i0}{\\i1}} ဟု ပြောင်းပြန် မရေးရ)။
    - စကားပြော ရပ်တန့်/ဆိုင်းငံ့သော နေရာများ (ဥပမာ "ဒါပေမဲ့…") တွင် single period (.) မသုံးဘဲ Unicode ellipsis (…) သာ သုံးပါ။ ဝါကျအဆုံးတွင် ပုဒ်မ (.) လုံးဝ မထည့်ရ။
 ၆။ ဘာသာစကား သန့်ရှင်းမှု & အင်္ဂလိပ်စကားလုံး အပြည့်အစုံ ဘာသာပြန်ခြင်း (STRICT LANGUAGE PURITY):
@@ -1326,6 +1335,7 @@ async function runSubtitleTranslationPipeline(
             ? prepareSignTextForTranslation(e.text)
             : e.text;
         const lbCount = isSign ? (textForLlm.match(/\\N/g) || []).length : 0;
+        const isDualSpeaker = !isSign && hasDualSpeakerDashes(e.text);
         const speakerLock = !isSign ? formatLineSpeakerHint(e.name || '', episodeLock) : undefined;
         return {
           index: e.index,
@@ -1338,6 +1348,7 @@ async function runSubtitleTranslationPipeline(
           duplicateGroupId: dupCluster?.clusterId,
           allowHighCps: dupCluster ? true : undefined,
           lineBreakCount: lbCount > 0 ? lbCount : undefined,
+          dualSpeaker: isDualSpeaker ? true : undefined,
           text: textForLlm,
         };
       })
