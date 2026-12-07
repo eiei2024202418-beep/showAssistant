@@ -374,6 +374,10 @@ export function isSignOrTitle(actor: string, style: string, text: string): boole
   if (
     signStyles.some((k) => styleClean === k || styleClean.startsWith(k) || styleClean.includes(k)) ||
     styleClean === 'font1' ||
+    styleClean === 'topcenter' ||
+    styleClean === 'top center' ||
+    styleClean === 'top - center' ||
+    styleClean === 'top_center' ||
     /(?:^|[\s_.-])(?:text|note|op|ed|os|bgm)(?:$|[\s_.-])/i.test(styleClean)
   ) {
     return true;
@@ -759,14 +763,14 @@ export function hasSignOrTextActor(actor?: string): boolean {
 /**
  * Maps standard anime subtitle style names to Burmese production styles according to user rules:
  * - Actor containing "Sign" or "Text" -> Sign_Basic
- * - Default, BD DX, Main, Q0, Font1_OutlineShadow -> Myanmar1
+ * - Default, BD DX, Main, Q0, Font1_OutlineShadow, BottomCenter, s8 -> Myanmar1
  * - Top, On Top, Default - Top, DefaultTop, Bubble Song, Q7, Q1 -> TopMyanmr
  * - overlap, italicstop, Top Italics -> TopMyanmar2
- * - Italics, Main - Italics, DefaultItalics, ED Lyrics White, ED Lyrics White - Eng, Q2, Q6, s7 -> Myanmar2
+ * - Italics, Main - Italics, DefaultItalics, ED Lyrics White, ED Lyrics White - Eng, Q2, Q6, s7, s5 -> Myanmar2
  * - Flashback -> Myanmar3
  * - Flashback Top -> TopMyanmar3
- * - Flashback Italics, FlashbackItalics -> Myanmar31
- * - Sign_*, Signs, Layer1_Font1, Q9, Q8, Q3, Q4, Q5 -> Sign_Basic
+ * - Flashback Italics, Flashback - Italics, FlashbackItalics -> Myanmar31
+ * - Sign_*, Signs, Layer1_Font1, Q9, Q8, Q3, Q4, Q5, TopCenter -> Sign_Basic
  * - Narrator -> Narration
  */
 export function mapStyleName(originalStyle: string, actor?: string): string {
@@ -782,13 +786,17 @@ export function mapStyleName(originalStyle: string, actor?: string): string {
     return 'Sign_Box';
   }
 
-  // Sign_*, Signs, Layer1_Font1, Font1, Q9, Q8, Q3, Q4, Q5 -> Sign_Basic
+  // Sign_*, Signs, Layer1_Font1, Font1, TopCenter, Q9, Q8, Q3, Q4, Q5 -> Sign_Basic
   if (
     lower.startsWith('sign_') ||
     lower.startsWith('signs') ||
     lower === 'signs' ||
     lower === 'layer1_font1' ||
     lower === 'font1' ||
+    lower === 'topcenter' ||
+    lower === 'top center' ||
+    lower === 'top - center' ||
+    lower === 'top_center' ||
     ['q9', 'q8', 'q3', 'q4', 'q5'].includes(lower)
   ) {
     return 'Sign_Basic';
@@ -808,18 +816,22 @@ export function mapStyleName(originalStyle: string, actor?: string): string {
     return 'TopMyanmar3';
   }
 
-  // Flashback Italics, FlashbackItalics -> Myanmar31
+  // Flashback Italics, Flashback - Italics, FlashbackItalics -> Myanmar31
   if (
     lower === 'flashback italics' ||
     lower === 'flashback italic' ||
+    lower === 'flashback - italics' ||
+    lower === 'flashback - italic' ||
     lower === 'flashbackitalics' ||
     lower === 'flashbackitalic' ||
     lower === 'flashback_italics' ||
     lower === 'main - flashback italics' ||
+    lower === 'main - flashback - italics' ||
     lower === 'main - flashback italic' ||
     lower === 'main - flashbackitalics' ||
     lower === 'main flashback italics' ||
     lower === 'default - flashback italics' ||
+    lower === 'default - flashback - italics' ||
     lower === 'default - flashbackitalics'
   ) {
     return 'Myanmar31';
@@ -839,7 +851,7 @@ export function mapStyleName(originalStyle: string, actor?: string): string {
     return 'Myanmar3';
   }
 
-  // Italics, Main - Italics, DefaultItalics, Font2_OutlineShadow, ED Lyrics White, ED Lyrics White - Eng, Q2, Q6, s7, Italics - Isekai -> Myanmar2
+  // Italics, Main - Italics, DefaultItalics, Font2_OutlineShadow, ED Lyrics White, ED Lyrics White - Eng, Q2, Q6, s7, s5, Italics - Isekai -> Myanmar2
   if (
     lower === 'italics' ||
     lower === 'italic' ||
@@ -857,6 +869,7 @@ export function mapStyleName(originalStyle: string, actor?: string): string {
     lower === 'q2' ||
     lower === 'q6' ||
     lower === 's7' ||
+    lower === 's5' ||
     lower === 'italics - isekai' ||
     lower === 'italic - isekai' ||
     lower === 'italics isekai'
@@ -929,7 +942,7 @@ export function mapStyleName(originalStyle: string, actor?: string): string {
     return 'TopMyanmr';
   }
 
-  // Default, BD DX, Main, Q0, Font1_OutlineShadow, BottomCenter -> Myanmar1
+  // Default, BD DX, Main, Q0, Font1_OutlineShadow, BottomCenter, s8 -> Myanmar1
   if (
     lower === 'default' ||
     lower === 'bd dx' ||
@@ -939,7 +952,8 @@ export function mapStyleName(originalStyle: string, actor?: string): string {
     lower === 'bottomcenter' ||
     lower === 'bottom center' ||
     lower === 'bottom - center' ||
-    lower === 'bottom_center'
+    lower === 'bottom_center' ||
+    lower === 's8'
   ) {
     return 'Myanmar1';
   }

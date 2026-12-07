@@ -155,6 +155,7 @@ test('mapStyleName correctly applies user style mapping rules', () => {
   assert.equal(mapStyleName('Q0'), 'Myanmar1');
   assert.equal(mapStyleName('Font1_OutlineShadow'), 'Myanmar1');
   assert.equal(mapStyleName('BottomCenter'), 'Myanmar1');
+  assert.equal(mapStyleName('s8'), 'Myanmar1');
 
   assert.equal(mapStyleName('Top'), 'TopMyanmr');
   assert.equal(mapStyleName('On Top'), 'TopMyanmr');
@@ -187,6 +188,7 @@ test('mapStyleName correctly applies user style mapping rules', () => {
   assert.equal(mapStyleName('Q2'), 'Myanmar2');
   assert.equal(mapStyleName('Q6'), 'Myanmar2');
   assert.equal(mapStyleName('s7'), 'Myanmar2');
+  assert.equal(mapStyleName('s5'), 'Myanmar2');
   assert.equal(mapStyleName('Font2_OutlineShadow'), 'Myanmar2');
   assert.equal(mapStyleName('Font1_OutlineShadow'), 'Myanmar1');
   assert.equal(isSignOrTitle('', 'Font1_OutlineShadow', 'Dialogue line'), false);
@@ -200,6 +202,7 @@ test('mapStyleName correctly applies user style mapping rules', () => {
   assert.equal(mapStyleName('FlashbackTop'), 'TopMyanmar3');
   assert.equal(mapStyleName('Main - Flashback Top'), 'TopMyanmar3');
   assert.equal(mapStyleName('Flashback Italics'), 'Myanmar31');
+  assert.equal(mapStyleName('Flashback - Italics'), 'Myanmar31');
   assert.equal(mapStyleName('FlashbackItalics'), 'Myanmar31');
   assert.equal(mapStyleName('Main - Flashback Italics'), 'Myanmar31');
   assert.equal(mapStyleName('italics flashbacktop'), 'TopMyanmar2');
@@ -208,6 +211,8 @@ test('mapStyleName correctly applies user style mapping rules', () => {
   assert.equal(mapStyleName('Signs'), 'Sign_Basic');
   assert.equal(mapStyleName('Layer1_Font1'), 'Sign_Basic');
   assert.equal(mapStyleName('Font1'), 'Sign_Basic');
+  assert.equal(mapStyleName('TopCenter'), 'Sign_Basic');
+  assert.equal(isSignOrTitle('', 'TopCenter', 'Some top sign'), true);
   assert.equal(mapStyleName('Q9'), 'Sign_Basic');
   assert.equal(mapStyleName('Q8'), 'Sign_Basic');
   assert.equal(mapStyleName('Q3'), 'Sign_Basic');
